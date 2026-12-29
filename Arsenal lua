@@ -1,7 +1,5 @@
--- Stabilised Fly V22.6 | K menu | F fly
--- V22.6 changes vs 22.5:
---   * STRONGER SHAKINESS SLIDER: increases Shakiness jitter amplitude so the
---     shake is clearly noticeable rather than slight, and updates UI labels.
+-- Stabilised Fly V22.6 
+
 local Players=game:GetService('Players')
 local UIS=game:GetService('UserInputService')
 local Run=game:GetService('RunService')
@@ -49,7 +47,7 @@ local S={
  onShotNudgeQueued=0, onShotNudgeRemaining=0, onShotToolConn=nil, onShotCharConn=nil,
  snapLine=false,
  predictEnabled=false, selfPrediction=false, predictionMenuOpen=false, predictMs=100,
- stickyTarget=false, stickyPlayer=nil,
+ stickyTarget=false, closestTarget=false, targetingMenuOpen=false, stickyPlayer=nil,
  humaniseEnabled=false, humaniseMenuOpen=false, humaniseSubMenu='shakiness',
  humaniseShakiness=0.25, humaniseReactionMs=150, humaniseSpeed=0.35,
  humTargetPlayer=nil, humAcquiredAt=0, humSeed=math.random()*1000, humCurveSign=1,
@@ -307,7 +305,7 @@ do
   if item.name=='aimbot' or item.name=='visuals' then
    pages[item.name]=new('ScrollingFrame',main,{Position=UDim2.fromOffset(74,38),Size=UDim2.fromOffset(566,362),BackgroundTransparency=1,BorderSizePixel=0,ScrollBarThickness=4,CanvasSize=UDim2.fromOffset(0,590),Visible=false})
   else
-   pages[item.name]=new('Frame',main,{Position=UDim2.fromOffset(74,38),Size=UDim2.fromOffset(566,362),BackgroundTransparency=1,Visible=false})
+   pages[item.name]=new(item.name=='configs' and 'ScrollingFrame' or 'Frame',main,{Position=UDim2.fromOffset(74,38),Size=UDim2.fromOffset(566,362),BackgroundTransparency=1,Visible=false,ScrollBarThickness=item.name=='configs' and 4 or nil,CanvasSize=item.name=='configs' and UDim2.fromOffset(0,680) or nil})
   end
  end
  UI.pages=pages
@@ -686,7 +684,7 @@ do
  S.updateThirdPersonUI=updateThirdPersonUI
  S.toggleThirdPersonView=function()
   if not S.thirdPersonEnabled then return end
-  S.thirdPersonActive=not S.thirdPersonActive;applyThirdPerson();updateThirdPersonUI()
+  S.thirdPersonActive=not S.thirdPersonActive;S.tpAimLook=nil;applyThirdPerson();updateThirdPersonUI()
  end
  local function thirdPersonCameraStep(dt)
   if not isThirdPersonViewing() then return end
@@ -699,7 +697,14 @@ do
   pcall(function() if player.CameraMode~=Enum.CameraMode.Classic then player.CameraMode=Enum.CameraMode.Classic end;player.CameraMinZoomDistance=S.thirdPersonDistance;player.CameraMaxZoomDistance=S.thirdPersonDistance end)
   if not S.thirdPersonFov then S.thirdPersonFov=cam.FieldOfView end
   if math.abs(cam.FieldOfView-S.thirdPersonFov)>0.01 then cam.FieldOfView=S.thirdPersonFov end
-  local look=cam.CFrame.LookVector;if look.Magnitude<1e-4 then return end;look=look.Unit
+  local inputLook=cam.CFrame.LookVector;if inputLook.Magnitude<1e-4 then return end
+  local look=inputLook.Unit
+  if S.tpAimLook and S.aimbotEnabled and S.shouldTrack and S.shouldTrack() then
+   -- Keep aim orientation stable while the camera controller updates its own CFrame.
+   look=S.tpAimLook
+  else
+   S.tpAimLook=nil
+  end
   local flat=Vector3.new(look.X,0,look.Z);local right=flat.Magnitude>1e-4 and flat.Unit:Cross(Vector3.yAxis) or cam.CFrame.RightVector
   if right.Magnitude<1e-4 then right=Vector3.xAxis end;right=right.Unit
   local pivot=root.Position+Vector3.new(0,S.thirdPersonHeight,0);local anchor=pivot+right*S.thirdPersonShoulder;local desired=anchor-look*S.thirdPersonDistance
@@ -719,13 +724,13 @@ do
     local want=aimPos-desired
     if want.Magnitude>0.1 then
      local blended=look:Lerp(want.Unit,getAimBlendRate())
-     if blended.Magnitude>1e-4 then blended=blended.Unit;cam.CFrame=CFrame.lookAt(desired,desired+blended,Vector3.yAxis);finalLook=blended end
+     if blended.Magnitude>1e-4 then blended=blended.Unit;cam.CFrame=CFrame.lookAt(desired,desired+blended,Vector3.yAxis);finalLook=blended;S.tpAimLook=blended end
     end
     if UI.aimStatus then UI.aimStatus.Text=(S.stickyTarget and 'Locked: ' or 'Target: ')..candidate.player.Name..' ['..candidate.point..']' end
    elseif UI.aimStatus then
     UI.aimStatus.Text='Reacting ('..tostring(math.max(0,math.ceil(remainMs or 0)))..'ms): '..candidate.player.Name
    end
-  elseif UI.aimStatus then UI.aimStatus.Text=candidate and ('Ready: '..candidate.player.Name..' ['..candidate.point..']') or 'Target: none' end
+  elseif UI.aimStatus then S.tpAimLook=nil;UI.aimStatus.Text=candidate and ('Ready: '..candidate.player.Name..' ['..candidate.point..']') or 'Target: none' end
   if not S.flying then
    if hum.AutoRotate then pcall(function() hum.AutoRotate=false end) end
    local facingFlat=Vector3.new(finalLook.X,0,finalLook.Z)
@@ -824,7 +829,12 @@ do
  new('UIStroke',predDrop,{Color=BORDER,Thickness=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
  local predSelfButton=new('TextButton',predDrop,{Position=UDim2.fromOffset(4,4),Size=UDim2.fromOffset(244,25),BackgroundColor3=CARD,BorderSizePixel=0,Text='SELF PREDICTION: OFF',TextColor3=TEXT,Font=Enum.Font.Code,TextSize=12,ZIndex=19,AutoButtonColor=false})
  local predCloseButton=new('TextButton',predDrop,{Position=UDim2.fromOffset(4,32),Size=UDim2.fromOffset(244,23),BackgroundColor3=SIDEBAR,BorderSizePixel=0,Text='Close',TextColor3=MUTED,Font=Enum.Font.Code,TextSize=11,ZIndex=19,AutoButtonColor=false})
- local stickyButton=button(leftCard,'STICKY TARGET: OFF',12,260,252,28)
+ local targetingButton=button(leftCard,'TARGETING [v]',12,260,252,28)
+ local targetingDrop=new('Frame',ap,{Position=UDim2.fromOffset(14,290),Size=UDim2.fromOffset(252,70),BackgroundColor3=PANEL,BorderSizePixel=0,ZIndex=22,Visible=false})
+ new('UIStroke',targetingDrop,{Color=BORDER,Thickness=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+ local closestButton=button(targetingDrop,'CLOSEST: OFF',4,4,244,28)
+ local stickyButton=button(targetingDrop,'STICKY TARGET: OFF',4,36,244,28)
+ closestButton.ZIndex=23;stickyButton.ZIndex=23
  local humToggleButton=button(leftCard,'HUMANISATION: OFF',12,292,122,28)
  local humMenuButton=button(leftCard,'HUMANISE MENU  [>]',140,292,124,28)
  local aimStatus=label(leftCard,'Target: none',12,326,252,22,12,MUTED)
@@ -1089,6 +1099,9 @@ do
   predMenuButton.Text=S.predictionMenuOpen and 'OPTIONS [^]' or 'OPTIONS [v]'
   toggleStyle(predSelfButton,S.selfPrediction,'SELF PREDICTION')
   toggleStyle(stickyButton,S.stickyTarget,'STICKY TARGET')
+  toggleStyle(closestButton,S.closestTarget,'CLOSEST')
+  targetingDrop.Visible=S.targetingMenuOpen
+  targetingButton.Text=S.targetingMenuOpen and 'TARGETING [^]' or 'TARGETING [v]'
   toggleStyle(humToggleButton,S.humaniseEnabled,'HUMANISATION')
   refreshHumaniseMenuUI()
   toggleStyle(fovRainbowButton,S.fovRainbow,'RAINBOW FOV');fovLabel.Text=tostring(S.aimbotFov)
@@ -1233,7 +1246,7 @@ do
  end
  local function selectCandidatePart(cam,char,points,centre,allowFreshClosest)
   if S.hitboxMode=='closest' then
-   if S.lockedHitboxPart and S.lockedHitboxPart.Parent==char and S.lockedHitboxPart:IsA('BasePart') then
+   if not S.closestTarget and S.lockedHitboxPart and S.lockedHitboxPart.Parent==char and S.lockedHitboxPart:IsA('BasePart') then
     local sp=cam:WorldToViewportPoint(S.lockedHitboxPart.Position)
     if sp.Z>0 and isTargetVisible(cam,char,S.lockedHitboxPart) then
      return {name=S.lockedHitboxName or S.lockedHitboxPart.Name,part=S.lockedHitboxPart}
@@ -1276,8 +1289,8 @@ do
  local function findClosestTarget(cam)
   local vpSize=cam.ViewportSize;if vpSize.X<=0 or vpSize.Y<=0 then S.stickyPlayer=nil;return nil end
   local centre=Vector2.new(vpSize.X*.5,vpSize.Y*.5)
-  local allowFreshClosest=(S.hitboxMode~='closest') or (not S.wasTrackingLastFrame) or (S.lockedHitboxPart==nil)
-  if S.stickyTarget and S.stickyPlayer then
+  local allowFreshClosest=S.closestTarget or (S.hitboxMode~='closest') or (not S.wasTrackingLastFrame) or (S.lockedHitboxPart==nil)
+  if S.stickyTarget and not S.closestTarget and S.stickyPlayer then
    local locked=evaluateTarget(cam,S.stickyPlayer,centre,allowFreshClosest)
    if locked then return locked end
    S.stickyPlayer=nil
@@ -1285,7 +1298,7 @@ do
    S.stickyPlayer=nil
   end
   local best;for _,p in ipairs(Players:GetPlayers()) do local cand=evaluateTarget(cam,p,centre,allowFreshClosest);if cand and (not best or cand.dist<best.dist) then best=cand end end
-  if best and S.stickyTarget then S.stickyPlayer=best.player end;return best
+  if best and S.stickyTarget and not S.closestTarget then S.stickyPlayer=best.player end;return best
  end
  S.findClosestTarget=findClosestTarget
  local function shouldTrack()
@@ -1297,9 +1310,11 @@ do
   if S.aimbotMode=='hold_rmb' or S.aimbotHoldRMB then return UIS:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) end
   return true
  end
+ -- Expose the tracking-mode predicate to the third-person camera step.
+ S.shouldTrack=shouldTrack
  S.updateLockedHitbox=function(candidate,activeTrack)
   if activeTrack and candidate and candidate.part then
-   if S.hitboxMode=='closest' then
+   if S.hitboxMode=='closest' and not S.closestTarget then
     S.lockedHitboxPart=candidate.part
     S.lockedHitboxName=candidate.point or candidate.part.Name
    end
@@ -1523,7 +1538,18 @@ do
  listen(predMenuButton.MouseButton1Click,function() S.predictionMenuOpen=not S.predictionMenuOpen;updateAimbotUI() end)
  listen(predSelfButton.MouseButton1Click,function() S.selfPrediction=not S.selfPrediction;updateAimbotUI() end)
  listen(predCloseButton.MouseButton1Click,function() S.predictionMenuOpen=false;updateAimbotUI() end)
- listen(stickyButton.MouseButton1Click,function() S.stickyTarget=not S.stickyTarget;if not S.stickyTarget then S.stickyPlayer=nil end;updateAimbotUI() end)
+ listen(targetingButton.MouseButton1Click,function()
+  S.targetingMenuOpen=not S.targetingMenuOpen
+  updateAimbotUI()
+ end)
+ listen(stickyButton.MouseButton1Click,function() S.stickyTarget=not S.stickyTarget;if S.stickyTarget then S.closestTarget=false end;S.stickyPlayer=nil;updateAimbotUI() end)
+ listen(closestButton.MouseButton1Click,function()
+  S.closestTarget=not S.closestTarget
+  if S.closestTarget then S.stickyTarget=false end
+  S.stickyPlayer=nil
+  S.lockedHitboxPart=nil;S.lockedHitboxName=nil;S.wasTrackingLastFrame=false
+  updateAimbotUI()
+ end)
  listen(autoWinButton.MouseButton1Click,function() S.setAutoWinEnabled(not S.autoWinEnabled) end)
  listen(autoWinBind.MouseButton1Click,function() S.bindMode='autowin';autoWinBind.Text='Press a key (Esc cancels)' end)
  listen(autoWinTeamButton.MouseButton1Click,function()
@@ -1811,7 +1837,7 @@ do
  listen(visTeamButton.MouseButton1Click,function() S.visTeamCheck=not S.visTeamCheck;S.refreshVisuals() end)
  listen(outlineButton.MouseButton1Click,function() S.openPicker('outline') end)
  listen(fillButton.MouseButton1Click,function() S.openPicker('fill') end)
- listen(thirdPersonButton.MouseButton1Click,function() S.thirdPersonEnabled=not S.thirdPersonEnabled;S.thirdPersonActive=S.thirdPersonEnabled;S.applyThirdPerson();S.updateThirdPersonUI() end)
+ listen(thirdPersonButton.MouseButton1Click,function() S.thirdPersonEnabled=not S.thirdPersonEnabled;S.thirdPersonActive=S.thirdPersonEnabled;S.tpAimLook=nil;S.applyThirdPerson();S.updateThirdPersonUI() end)
  listen(thirdPersonBind.MouseButton1Click,function() S.bindMode='thirdperson';thirdPersonBind.Text='Press a key (Esc cancels)' end)
 
  local function watch(p)
@@ -2023,7 +2049,7 @@ do
      espMaster=S.espMaster,boxEsp=S.boxEsp,chams=S.chams,hpEsp=S.hpEsp,hpDebug=S.hpDebug,skipTeammates=S.visTeamCheck,keybindsListEnabled=S.keybindsListEnabled,
    thirdPerson={enabled=S.thirdPersonEnabled,active=S.thirdPersonActive,distance=S.thirdPersonDistance},
    outline=colorTriplet(S.outlineColor),fill=colorTriplet(S.fillColor),fov=colorTriplet(S.fovColor),fovRainbow=S.fovRainbow,
-   aimbot={enabled=S.aimbotEnabled,mode=S.aimbotMode,holdRMB=S.aimbotHoldRMB,onShot=S.aimbotOnShot,hitboxMode=S.hitboxMode,teamCheck=S.aimbotTeamCheck,visCheck=S.aimbotVisCheck,fov=S.aimbotFov,smooth=S.aimbotSmooth,snapLine=S.snapLine,stickyTarget=S.stickyTarget,autoWin=S.autoWinEnabled,autoWinTeamCheck=S.autoWinTeamCheck,humanisation={enabled=S.humaniseEnabled,shakiness=S.humaniseShakiness,reactionMs=S.humaniseReactionMs,speed=S.humaniseSpeed},prediction={enabled=S.predictEnabled,selfEnabled=S.selfPrediction,ms=S.predictMs}},
+   aimbot={enabled=S.aimbotEnabled,mode=S.aimbotMode,holdRMB=S.aimbotHoldRMB,onShot=S.aimbotOnShot,hitboxMode=S.hitboxMode,teamCheck=S.aimbotTeamCheck,visCheck=S.aimbotVisCheck,fov=S.aimbotFov,smooth=S.aimbotSmooth,snapLine=S.snapLine,stickyTarget=S.stickyTarget,closestTarget=S.closestTarget,autoWin=S.autoWinEnabled,autoWinTeamCheck=S.autoWinTeamCheck,humanisation={enabled=S.humaniseEnabled,shakiness=S.humaniseShakiness,reactionMs=S.humaniseReactionMs,speed=S.humaniseSpeed},prediction={enabled=S.predictEnabled,selfEnabled=S.selfPrediction,ms=S.predictMs}},
    movement={speed=S.speed,flyEnabled=S.flyEnabled,noclip=S.noclip,walkEnabled=S.walkEnabled,walkSpeed=S.walkValue,jumpEnabled=S.jumpEnabled,jumpHeight=S.jumpValue},
    keys={walk=S.walkKey.Name,jump=S.jumpKey.Name,menu=S.menuKey.Name,fly=S.flyKey.Name,thirdPerson=S.thirdPersonKey.Name,autoWin=S.autoWinKey.Name},
   }
@@ -2059,7 +2085,7 @@ do
   if S.setAimbotMode then S.setAimbotMode(resolvedMode) end
   if S.setHitboxMode then S.setHitboxMode(a.hitboxMode or S.hitboxMode) end
   S.aimbotTeamCheck=a.teamCheck==true;if a.visCheck~=nil then S.aimbotVisCheck=a.visCheck==true end;S.aimbotSmooth=math.clamp(tonumber(a.smooth) or S.aimbotSmooth,0.01,1)
-  S.setAimbotFov(tonumber(a.fov) or S.aimbotFov);S.snapLine=a.snapLine==true;S.stickyTarget=a.stickyTarget==true;S.stickyPlayer=nil
+  S.setAimbotFov(tonumber(a.fov) or S.aimbotFov);S.snapLine=a.snapLine==true;S.stickyTarget=a.stickyTarget==true;S.closestTarget=a.closestTarget==true;if S.closestTarget then S.stickyTarget=false end;S.stickyPlayer=nil
   local hm=type(a.humanisation)=='table' and a.humanisation or {}
   S.humaniseEnabled=hm.enabled==true
   if S.setHumaniseShakiness then S.setHumaniseShakiness(tonumber(hm.shakiness) or S.humaniseShakiness) end
@@ -2144,8 +2170,88 @@ do
   elseif next(store.configs)~=nil then local count=0;for _ in pairs(store.configs) do count=count+1 end;configStatus.Text=tostring(count)..' saved configs available' end
  end
  refreshConfigList()
-end
--- Keyboard input
+ -- Portable share strings contain the complete config; no external server required.
+ local shareCard=card(cp,'Share Config (Portable Code)',0,374,566,255)
+ label(shareCard,'Export your settings, then send the entire code to another user.',12,36,542,20,12,MUTED)
+ local shareBox=new('TextBox',shareCard,{
+  Position=UDim2.fromOffset(12,64),Size=UDim2.fromOffset(542,105),
+  BackgroundColor3=PANEL,BorderSizePixel=0,Text='',PlaceholderText='Generated code appears here, or paste an imported code',
+  TextColor3=TEXT,PlaceholderColor3=MUTED,Font=Enum.Font.Code,TextSize=12,
+  TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,
+  MultiLine=true,ClearTextOnFocus=false
+ })
+ new('UIStroke',shareBox,{Color=BORDER,Thickness=1,ApplyStrokeMode=Enum.ApplyStrokeMode.Border})
+ local exportButton=button(shareCard,'GENERATE SHARE CODE',12,178,262,32)
+ local quickExport=button(leftCard,'GENERATE CODE',12,290,252,28)
+ local importButton=button(shareCard,'IMPORT SHARE CODE',286,178,268,32)
+ local quickImport=button(leftCard,'IMPORT CODE',12,322,252,28)
+ local shareStatus=label(shareCard,'Codes are self-contained and work between users.',12,219,542,25,11,MUTED)
+ local alphabet='ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'
+ local function base64Encode(data)
+  return ((data:gsub('.',function(ch)
+   local n=ch:byte();local bits=''
+   for i=8,1,-1 do bits=bits..(n%2^i-n%2^(i-1)>0 and '1' or '0') end
+   return bits
+  end)..'0000'):gsub('%d%d%d?%d?%d?%d?',function(bits)
+   if #bits<6 then return '' end
+   local n=0
+   for i=1,6 do if bits:sub(i,i)=='1' then n=n+2^(6-i) end end
+   return alphabet:sub(n+1,n+1)
+  end)..({'','==','='})[#data%3+1])
+ end
+ local function base64Decode(data)
+  if type(data)~='string' or #data>200000 or #data%4~=0 or data:find('[^%w%+%/%=]') then return nil end
+  local raw=data:gsub('=+$','')
+  local bits=raw:gsub('.',function(ch)
+   local n=alphabet:find(ch,1,true)
+   if not n then return '' end
+   n=n-1;local out=''
+   for i=5,0,-1 do out=out..(math.floor(n/2^i)%2) end
+   return out
+  end)
+  return (bits:gsub('%d%d%d%d%d%d%d%d',function(byte)
+   return string.char(tonumber(byte,2))
+  end))
+ end
+ local function generateShareCode()
+  local ok,encoded=pcall(function()
+   return base64Encode(HttpService:JSONEncode({version=1,name=sanitizeName(nameBox.Text),settings=snapshotConfig()}))
+  end)
+  if not ok then shareStatus.Text='Could not generate code';shareStatus.TextColor3=MUTED;return end
+  shareBox.Text='SF1-'..encoded
+  shareStatus.Text='Generated! Copy the full code and share it.';shareStatus.TextColor3=ACCENT
+ end
+ listen(exportButton.MouseButton1Click,generateShareCode)
+ listen(quickExport.MouseButton1Click,function() generateShareCode();cp.CanvasPosition=Vector2.new(0,370) end)
+ local function importShareCode()
+  local code=shareBox.Text:gsub('%s+','')
+  if code:sub(1,4)~='SF1-' then
+   shareStatus.Text='Invalid code: expected SF1- prefix';shareStatus.TextColor3=MUTED;return
+  end
+  local decoded=base64Decode(code:sub(5))
+  if not decoded then shareStatus.Text='Invalid or oversized share code';shareStatus.TextColor3=MUTED;return end
+  local ok,data=pcall(function() return HttpService:JSONDecode(decoded) end)
+  if not ok or type(data)~='table' or data.version~=1 or type(data.settings)~='table' then
+   shareStatus.Text='Invalid config data';shareStatus.TextColor3=MUTED;return
+  end
+  local importedName=sanitizeName(data.name)..'_imported'
+  local store=loadStore()
+  store.configs[importedName]={savedAt=stamp(),settings=data.settings}
+  store.active=importedName
+  saveStore(store)
+  S.activeConfigName=importedName;nameBox.Text=importedName
+  local applied,success=pcall(applyConfig,data.settings)
+  if not applied or not success then
+   shareStatus.Text='Saved, but some settings could not be applied';shareStatus.TextColor3=MUTED
+  else
+   shareStatus.Text='Imported and applied: '..importedName;shareStatus.TextColor3=ACCENT
+  end
+  refreshConfigList()
+ end
+ listen(importButton.MouseButton1Click,importShareCode)
+ listen(quickImport.MouseButton1Click,function() cp.CanvasPosition=Vector2.new(0,370);shareBox:CaptureFocus() end)
+ end
+ -- Keyboard input
 listen(UIS.InputBegan,function(i,processed)
  if i.UserInputType~=Enum.UserInputType.Keyboard then return end
  if S.bindMode then
